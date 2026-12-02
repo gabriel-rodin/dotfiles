@@ -41,17 +41,35 @@ Format: `<type>[optional scope]: <description>`.
    - **Single**: the list has exactly one entry — a pure bug fix or pure feature. Use the single-entry body shape below.
    - **Multiple**: the list has two or more entries, in *any* combination of bug fixes and features — all fixes, all features, or a mix. Use the numbered body shape below regardless of the mix or the count: two bug fixes and zero features follows the exact same numbered structure as one fix plus one feature, or two features plus three fixes. Never let "they're all fixes" or "they're all features" become a reason to fall back to a single flat Problem/Root Cause/Fixes (or single Feature details) section — each entry still gets its own numbered section per the rule below.
 
+## Find the issues to link
+
+Every issue from this repository that the PR resolves must be linked so it appears under the PR's Development sidebar. Collect candidates, in this order, and stop adding once each piece of work has its issue:
+
+1. Issue numbers in the request or conversation.
+2. The branch name (e.g. `290-user-admin`, `feat/issue-290-...`).
+3. `#N` references in `git log <base>..HEAD` messages.
+
+Confirm each candidate with `gh issue view <N> --json number,title,state` (it resolves against the current repo, so a number from another repo fails or mismatches) and check the title matches the work in the diff. Never guess a number. If no issue can be identified, create the PR without a link and say so in the final report.
+
+### Pick the reference keyword
+
+Use the project's own convention if it states one, in this order: the repo's `CLAUDE.md`/`AGENTS.md`, `.github/pull_request_template.md`, then the bodies of the last few merged PRs (`gh pr list --state merged --limit 5 --json body`). Otherwise default to `Closes`.
+
+- **Closing keyword** (`Closes`, `Fixes`, `Resolves`): GitHub links the issue in the Development sidebar and closes it on merge to the default branch.
+- **Non-closing keyword** (e.g. `Addresses`, `Refs`): the issue stays open after merge, but GitHub does not add it to the Development sidebar and no API can. Use the project's keyword anyway and tell the user in the final report to link the issue from the sidebar if they want it there.
+
 ## Body sections, in order
 
 1. **Summary** — concise bullet points covering the overall fixes/features. What changed, not how.
-2. **Problem** — bug-fix PRs only: state the exact observable symptom and reproduction flow.
-3. **Root Cause** — bug-fix PRs only: identify the exact pre-change code path, missing guard, state transition, or persistence behavior responsible.
-4. **Fixes** — bug-fix PRs only: explain how the code changes correct the root cause and what regression coverage was added.
+2. **Linked issues** — one `<keyword> #<N>` line per confirmed issue (keyword per "Pick the reference keyword"), directly under the Summary. Omit when no issue was identified.
+3. **Problem** — bug-fix PRs only: state the exact observable symptom and reproduction flow.
+4. **Root Cause** — bug-fix PRs only: identify the exact pre-change code path, missing guard, state transition, or persistence behavior responsible.
+5. **Fixes** — bug-fix PRs only: explain how the code changes correct the root cause and what regression coverage was added.
    Omit entirely on a pure-feature PR.
-5. **Feature details** — feature PRs only: what the feature does, its scope, user-facing behavior. Omit on a pure-fix PR.
-6. **Testing** — how to verify: commands to run, and manual steps limited to the happy path — the one test per fix/feature that shows the bug no longer reproduces or the feature works as intended. Don't include manual edge-case checks.
+6. **Feature details** — feature PRs only: what the feature does, its scope, user-facing behavior. Omit on a pure-fix PR.
+7. **Testing** — how to verify: commands to run, and manual steps limited to the happy path — the one test per fix/feature that shows the bug no longer reproduces or the feature works as intended. Don't include manual edge-case checks.
 
-Summary and Testing are always present; Problem, Root Cause, Fixes, and Feature details are included only per the classification above.
+Summary and Testing are always present; Linked issues, Problem, Root Cause, Fixes, and Feature details are included only per the rules above.
 
 ### Multiple classification: make the split explicit for the reviewer, at any count
 
@@ -79,7 +97,7 @@ Use `apply_patch` to create `.pr-description.md`, so Markdown headings, bullets,
 After creation, verify the rendered body and branches:
 
 ```bash
-gh pr view <number> --json title,baseRefName,headRefName,body
+gh pr view <number> --json title,baseRefName,headRefName,body,closingIssuesReferences
 ```
 
-Confirm the output contains real line breaks and the expected Markdown sections before reporting the PR complete. Confirm the target base branch and that the branch is pushed before creating.
+Confirm the output contains real line breaks and the expected Markdown sections, and that the body contains the `<keyword> #<N>` line for every issue from "Find the issues to link", before reporting the PR complete. With a closing keyword, also check that `closingIssuesReferences` lists each issue; if one is missing because the base is not the default branch, tell the user to add it from the PR's Development sidebar. Confirm the target base branch and that the branch is pushed before creating.
