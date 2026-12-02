@@ -5,7 +5,7 @@
 # This script does the WIRING only: copies gitignored secrets/env files as-is,
 # symlinks backend/data back to the main worktree, copies settings.local.json so
 # hooks still work inside the new worktree, links local agent skills so Codex has
-# the same capabilities in each checkout, and symlinks AGENTS.md/CLAUDE.md back to
+# the same capabilities in each checkout (plus the .codex/ config folder), and symlinks AGENTS.md/CLAUDE.md back to
 # the main checkout (plus CLAUDE.local.md when present). The scripts themselves are NOT copied — they live in .local/,
 # which is symlinked below, so every worktree runs the main checkout's copy.
 #
@@ -79,6 +79,11 @@ if ! grep -qx ".agents/skills" "$EXCLUDE_FILE" 2>/dev/null; then
   echo ".agents/skills" >> "$EXCLUDE_FILE"
 fi
 
+# Existing ".codex/" entry has the same trailing-slash problem for the symlink.
+if ! grep -qx ".codex" "$EXCLUDE_FILE" 2>/dev/null; then
+  echo ".codex" >> "$EXCLUDE_FILE"
+fi
+
 # Same trailing-slash problem: the existing ".local/" entry matches a real
 # directory, so the symlink created below would show up as untracked without a
 # slash-less entry as well (verified — it reported "?? .local").
@@ -136,6 +141,10 @@ if [[ -d "$REPO_ROOT/.agents/skills" && ! -e "$WORKTREE_DIR/.agents/skills" ]]; 
   mkdir -p "$WORKTREE_DIR/.agents"
   ln -s "$REPO_ROOT/.agents/skills" "$WORKTREE_DIR/.agents/skills"
 fi
+
+# --- symlink .codex (gitignored Codex project config; linked so edits in the
+# main checkout reach every worktree) ------------------------------------
+[[ -d "$REPO_ROOT/.codex" && ! -e "$WORKTREE_DIR/.codex" ]] && ln -s "$REPO_ROOT/.codex" "$WORKTREE_DIR/.codex"
 
 # --- symlink .local (personal working files; linked rather than copied so
 # later edits in the main checkout reach every existing worktree) ---------
