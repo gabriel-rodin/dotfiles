@@ -30,8 +30,11 @@
 # unmerged). Without it, either step failing just prints git's own error and
 # leaves the worktree/branch in place so nothing is lost silently -- except
 # that branch deletion also succeeds (without --force) when the branch isn't
-# merged into HEAD but is fully merged into some other local branch (e.g. a
-# stacked branch merged into its parent feature branch).
+# merged into HEAD but is fully merged into some other local branch.
+#
+# A branch tracked by gh-stack is never deleted, even with --force: the
+# branches stacked on it contain its commits (so it looks merged into them),
+# and the stack still needs it. `gh stack sync --prune` deletes it once merged.
 
 set -euo pipefail
 
@@ -47,6 +50,14 @@ if [[ "$CURRENT_ROOT" != "$REPO_ROOT" ]]; then
   exit 1
 fi
 cd "$REPO_ROOT"
+
+# in_gh_stack <worktree-dir>: whether gh-stack tracks the branch checked out
+# there (`gh stack view` reports on the branch checked out where it runs).
+in_gh_stack() {
+  command -v gh >/dev/null 2>&1 &&
+    gh extension list 2>/dev/null | grep -q 'github/gh-stack' &&
+    (cd "$1" && gh stack view --json </dev/null >/dev/null 2>&1)
+}
 
 INPUT=""
 FORCE=""
@@ -150,7 +161,11 @@ if [[ -z "$INPUT" ]]; then
     # only by slash-vs-dash, so a single sentence naming both reads as a stutter
     # and hides which one is being deleted.
     echo "Close worktree:  $INPUT"
-    echo "Delete branch:   ${PICK_BRANCHES[$sel]}"
+    if in_gh_stack "$REPO_ROOT/.claude/worktrees/$INPUT"; then
+      echo "Keep branch:     ${PICK_BRANCHES[$sel]} (part of a gh-stack)"
+    else
+      echo "Delete branch:   ${PICK_BRANCHES[$sel]}"
+    fi
     printf 'Proceed? [y/N] '
     IFS= read -r reply || reply=""
     case "$reply" in
@@ -174,6 +189,10 @@ if [[ ! -d "$WORKTREE_DIR" ]]; then
 fi
 
 BRANCH="$(git -C "$WORKTREE_DIR" rev-parse --abbrev-ref HEAD)"
+
+# Checked while the worktree still exists.
+IN_STACK=""
+in_gh_stack "$WORKTREE_DIR" && IN_STACK=1
 
 mtime_of() {
   stat -f %m "$1" 2>/dev/null || stat -c %Y "$1"
@@ -323,13 +342,20 @@ fi
 git worktree prune
 
 # --- delete the local branch ------------------------------------------------
+if [[ -n "$IN_STACK" ]]; then
+  echo ""
+  echo "Closed worktree $SLUG; kept branch $BRANCH because it is part of a gh-stack."
+  echo "Once its PR is merged, 'gh stack sync --prune' deletes it. To discard it"
+  echo "unmerged, drop it from the stack first with 'gh stack modify'."
+  exit 0
+fi
+
 if [[ "$FORCE" == "--force" ]]; then
   git branch -D "$BRANCH"
 elif ! git branch -d "$BRANCH"; then
-  # `-d` only checks merge into current HEAD, so a stacked branch merged into
-  # its parent feature branch (not into HEAD) fails here even though no work
-  # would be lost. Fall back to checking merge into any local branch before
-  # giving up.
+  # `-d` only checks merge into current HEAD, so a branch merged into another
+  # feature branch (not into HEAD) fails here even though no work would be
+  # lost. Fall back to checking merge into any local branch before giving up.
   merged_into=""
   while IFS= read -r b; do
     [[ "$b" == "$BRANCH" ]] && continue
