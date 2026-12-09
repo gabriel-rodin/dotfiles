@@ -5,8 +5,9 @@
 # This script does the WIRING only: copies gitignored secrets/env files as-is,
 # symlinks backend/data back to the main worktree, copies settings.local.json so
 # hooks still work inside the new worktree, links local agent skills so Codex has
-# the same capabilities in each checkout (plus the .codex/ config folder), and symlinks AGENTS.md/CLAUDE.md back to
-# the main checkout (plus CLAUDE.local.md when present). The scripts themselves are NOT copied — they live in .local/,
+# the same capabilities in each checkout (plus the .codex/ config folder), and
+# symlinks AGENTS.md/CLAUDE.md back to the main checkout (plus CLAUDE.local.md
+# when present). The scripts themselves are NOT copied — they live in .local/,
 # which is symlinked below, so every worktree runs the main checkout's copy.
 #
 # It does NOT install dependencies or build shared — run your project's setup
