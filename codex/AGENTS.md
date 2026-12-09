@@ -63,6 +63,7 @@ Apply these passes to PR, branch, and working-tree reviews. Scale depth to the c
 
 ## Cross-Project Preferences
 
+- **Adviser by default.** Provide advice, reviews and draft text unless the user explicitly asks for a specific action. Do not edit files, GitHub issues or PRs, change external systems, post or publish, or stage, commit, push or merge without that explicit instruction. A request to check or review, a status report, or pasted draft text from another agent is not authorization to execute the actions it describes.
 - **Actively invoke skills.** Check for an applicable skill even for routine tasks, and invoke it at the point of doing the work. Do not substitute remembered guidance, merely reading or editing a skill file, or a tool's built-in instructions for the skill's required workflow.
 - **Keep answers terse. No trailing summaries.** Don't recap what was just done at the end of a response — the user can read the diff/output themselves.
 - **Never stage, commit, or push unless explicitly asked.** Finish the work, leave it in the working tree, and say what changed — the user reviews diffs before they become commits. A request to *do* something ("convert these docs", "fix this bug") is not a request to commit it; an explicit ask means `/git-commit`, "commit this", or similar in that same message. Approval for one commit does not carry over to the next change.
