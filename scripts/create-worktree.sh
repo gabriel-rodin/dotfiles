@@ -17,13 +17,18 @@
 # Finishes by opening the new worktree in its own VS Code window; set NO_CODE=1 to
 # skip that.
 #
-# Usage: .local/scripts/create-worktree.sh <branch-name> [--stack-on <parent-branch>]
+# Usage: .local/scripts/create-worktree.sh <branch-name>
+#          [--stack-on <parent-branch> | --stack-base <base-branch>]
 #   e.g. .local/scripts/create-worktree.sh dev/issue-50
 #        .local/scripts/create-worktree.sh dev/issue-51 --stack-on dev/issue-50
+#        .local/scripts/create-worktree.sh dev/issue-52 --stack-base mockup/kotlin/v5
 #
-# --stack-on branches a new branch off <parent-branch> and adds it on top of the
-# parent's stack with the gh-stack extension (or starts a stack of the two).
-# Nothing is pushed: run `gh stack submit` from the worktree to open the PRs.
+# Stacking uses the gh-stack extension. --stack-on branches a new branch off
+# <parent-branch> and adds it on top of the parent's stack (or starts a stack
+# of the two). --stack-base starts a new stack whose base (the branch its
+# bottom PR targets, which is not itself part of the stack) is <base-branch>,
+# instead of the repo's default branch. Nothing is pushed: run
+# `gh stack submit` from the worktree to open the PRs.
 #
 # To run the servers, from the worktree:
 #   .local/scripts/dev.sh              default ports (3000/5173), one at a time
@@ -47,17 +52,23 @@ fi
 cd "$REPO_ROOT"
 
 usage() {
-  echo "Usage: $0 <branch-name> [--stack-on <parent-branch>]" >&2
+  echo "Usage: $0 <branch-name> [--stack-on <parent-branch> | --stack-base <base-branch>]" >&2
   exit 1
 }
 
 BRANCH=""
 STACK_ON=""
+STACK_BASE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --stack-on)
       [[ -n "${2:-}" ]] || usage
       STACK_ON="$2"
+      shift 2
+      ;;
+    --stack-base)
+      [[ -n "${2:-}" ]] || usage
+      STACK_BASE="$2"
       shift 2
       ;;
     -*) usage ;;
@@ -69,6 +80,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 [[ -n "$BRANCH" ]] || usage
+[[ -z "$STACK_ON" || -z "$STACK_BASE" ]] || usage
 
 SLUG="${BRANCH//\//-}"
 WORKTREE_DIR="$REPO_ROOT/.claude/worktrees/$SLUG"
@@ -78,21 +90,24 @@ if [[ -e "$WORKTREE_DIR" ]]; then
   exit 1
 fi
 
-# --- validate --stack-on before anything is created ------------------------
-# gh-stack checks out branches in the directory it runs in, so the stack
-# command runs from the parent's own worktree (where it only records the
-# already-checked-out new branch) rather than from this main checkout. Run from
-# the main checkout, `add` records the wrong base, and fails once there are two
-# stacks.
+# --- validate stacking before anything is created --------------------------
+STACK_PARENT="${STACK_ON:-$STACK_BASE}"
+PARENT_REF=""
 STACK_CWD=""
 STACK_CMD=()
-if [[ -n "$STACK_ON" ]]; then
+if [[ -n "$STACK_PARENT" ]]; then
   if ! command -v jq >/dev/null 2>&1 || ! gh extension list 2>/dev/null | grep -q 'github/gh-stack'; then
-    echo "Error: --stack-on needs jq and the gh-stack extension (gh extension install github/gh-stack)." >&2
+    echo "Error: stacking needs jq and the gh-stack extension (gh extension install github/gh-stack)." >&2
     exit 1
   fi
-  if ! git show-ref --verify --quiet "refs/heads/$STACK_ON"; then
-    echo "Error: no local branch '$STACK_ON' to stack on." >&2
+  if git show-ref --verify --quiet "refs/heads/$STACK_PARENT"; then
+    PARENT_REF="$STACK_PARENT"
+  elif [[ -n "$STACK_BASE" ]] && git show-ref --verify --quiet "refs/remotes/origin/$STACK_BASE"; then
+    # A stack base need not be checked out locally: the bottom PR targets the
+    # remote branch.
+    PARENT_REF="origin/$STACK_BASE"
+  else
+    echo "Error: no branch '$STACK_PARENT' to stack on." >&2
     exit 1
   fi
   EXISTING_REF=""
@@ -101,11 +116,23 @@ if [[ -n "$STACK_ON" ]]; then
   elif git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
     EXISTING_REF="origin/$BRANCH"
   fi
-  if [[ -n "$EXISTING_REF" ]] && ! git merge-base --is-ancestor "$STACK_ON" "$EXISTING_REF"; then
-    echo "Error: existing branch '$BRANCH' is not built on '$STACK_ON'; rebase it onto '$STACK_ON' first." >&2
+  if [[ -n "$EXISTING_REF" ]] && ! git merge-base --is-ancestor "$PARENT_REF" "$EXISTING_REF"; then
+    echo "Error: existing branch '$BRANCH' is not built on '$STACK_PARENT'; rebase it onto '$STACK_PARENT' first." >&2
     exit 1
   fi
+fi
 
+if [[ -n "$STACK_BASE" ]]; then
+  STACK_CWD="$WORKTREE_DIR"
+  STACK_CMD=(gh stack init --base "$STACK_BASE" "$BRANCH")
+fi
+
+# gh-stack checks out branches in the directory it runs in, so the stack
+# command runs from the parent's own worktree (where it only records the
+# already-checked-out new branch) rather than from this main checkout. Run from
+# the main checkout, `add` records the wrong base, and fails once there are two
+# stacks.
+if [[ -n "$STACK_ON" ]]; then
   PARENT_WT="$(git worktree list --porcelain |
     awk -v ref="branch refs/heads/$STACK_ON" '/^worktree /{wt=substr($0, 10)} $0 == ref {print wt}')"
   STACK_CWD="${PARENT_WT:-$REPO_ROOT}"
@@ -166,7 +193,7 @@ if git show-ref --verify --quiet "refs/heads/$BRANCH"; then
 elif git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
   git worktree add -b "$BRANCH" "$WORKTREE_DIR" "origin/$BRANCH"
 else
-  git worktree add -b "$BRANCH" "$WORKTREE_DIR" ${STACK_ON:+"$STACK_ON"}
+  git worktree add -b "$BRANCH" "$WORKTREE_DIR" ${PARENT_REF:+"$PARENT_REF"}
 fi
 
 # Failure here leaves a usable plain worktree, so warn instead of aborting the
@@ -176,7 +203,7 @@ if [[ -n "$STACK_CWD" ]]; then
   if (cd "$STACK_CWD" && "${STACK_CMD[@]}" </dev/null); then
     STACKED=1
   else
-    echo "Warning: worktree created, but stacking on '$STACK_ON' failed." >&2
+    echo "Warning: worktree created, but stacking on '$STACK_PARENT' failed." >&2
     echo "  Retry from $STACK_CWD: ${STACK_CMD[*]}" >&2
   fi
 fi
@@ -263,7 +290,9 @@ MEDIA_ENV_SRC="$REPO_ROOT/media-processing/.env"
 echo ""
 echo "Worktree created: $WORKTREE_DIR"
 echo "Branch:           $BRANCH"
-if [[ -n "$STACKED" ]]; then
+if [[ -n "$STACKED" && -n "$STACK_BASE" ]]; then
+  echo "New stack on:     $STACK_BASE (open the PRs with: gh stack submit)"
+elif [[ -n "$STACKED" ]]; then
   echo "Stacked on:       $STACK_ON (open the PRs with: gh stack submit)"
 fi
 echo "No node_modules yet — run your project's setup script by hand."
