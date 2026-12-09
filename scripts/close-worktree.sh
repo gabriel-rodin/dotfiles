@@ -30,7 +30,8 @@
 # unmerged). Without it, either step failing just prints git's own error and
 # leaves the worktree/branch in place so nothing is lost silently -- except
 # that branch deletion also succeeds (without --force) when the branch isn't
-# merged into HEAD but is fully merged into some other local branch.
+# merged into HEAD but its GitHub PR is merged at the branch's current commit
+# (squash/rebase merges), or it is fully merged into some other local branch.
 #
 # A branch tracked by gh-stack is never deleted, even with --force: the
 # branches stacked on it contain its commits (so it looks merged into them),
@@ -194,6 +195,15 @@ BRANCH="$(git -C "$WORKTREE_DIR" rev-parse --abbrev-ref HEAD)"
 IN_STACK=""
 in_gh_stack "$WORKTREE_DIR" && IN_STACK=1
 
+# Requiring the PR's head commit to equal the local tip means commits made
+# after the merge are never deleted along with the branch.
+pr_merged_at_tip() {
+  command -v gh >/dev/null 2>&1 || return 1
+  local pr
+  pr="$(gh pr view "$BRANCH" --json state,headRefOid --jq '"\(.state) \(.headRefOid)"' 2>/dev/null)" || return 1
+  [[ "$pr" == "MERGED $(git rev-parse "refs/heads/$BRANCH")" ]]
+}
+
 mtime_of() {
   stat -f %m "$1" 2>/dev/null || stat -c %Y "$1"
 }
@@ -352,7 +362,12 @@ fi
 
 if [[ "$FORCE" == "--force" ]]; then
   git branch -D "$BRANCH"
-elif ! git branch -d "$BRANCH"; then
+elif delete_err="$(git branch -d "$BRANCH" 2>&1)"; then
+  echo "$delete_err"
+elif pr_merged_at_tip; then
+  echo "Branch '$BRANCH' isn't merged locally, but its PR is merged on GitHub -- deleting."
+  git branch -D "$BRANCH"
+else
   # `-d` only checks merge into current HEAD, so a branch merged into another
   # feature branch (not into HEAD) fails here even though no work would be
   # lost. Fall back to checking merge into any local branch before giving up.
@@ -366,6 +381,7 @@ elif ! git branch -d "$BRANCH"; then
   done < <(git for-each-ref --format='%(refname:short)' refs/heads)
 
   if [[ -z "$merged_into" ]]; then
+    echo "$delete_err" >&2
     exit 1
   fi
   echo "Branch '$BRANCH' isn't merged into HEAD but is fully merged into '$merged_into' -- deleting."
