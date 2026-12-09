@@ -1,6 +1,6 @@
 ---
 name: create-pr
-description: Create a pull request with a detailed description when opening a new PR, running `gh pr create`, or when asked to write/draft a PR description. Produces a Summary, distinct Problem, Root Cause, and Fixes sections for bug-fix PRs, feature details for feature PRs, and Testing guidance. Not for editing an existing PR's description after the fact.
+description: Create a pull request with a detailed description when opening a new PR, running `gh pr create`, pushing a branch and opening its PR, creating the PR from an already-approved draft body, or when asked to write/draft a PR description. Produces a Summary, distinct Problem, Root Cause, and Fixes sections for bug-fix PRs, feature details for feature PRs, and Testing guidance. Not for editing an existing PR's description after the fact.
 ---
 
 # Create a PR
@@ -26,6 +26,10 @@ Format: `<type>[optional scope]: <description>`.
 - Scope: the area/module the PR mainly touches (e.g. `feat(chat): ...`); omit if the change is repo-wide or scope isn't obvious.
 - Description: present tense, imperative mood, under 72 characters.
 - Derive type/scope from the diff gathered below, not from any single commit message — a PR's title should summarize the whole branch, not just its last commit.
+
+## When a draft already exists
+
+If a body was drafted or approved before this skill was loaded, don't use it as-is: check it against the title format, base branch, issue links, and body sections below. If it differs, show the corrected body and get approval again, because the user approved the old text, not the corrected one.
 
 ## Pick the base branch
 
@@ -100,7 +104,7 @@ gh pr create --base <base-branch> --head <head-branch> \
   --body-file .pr-description.md
 ```
 
-Use `apply_patch` to create `.pr-description.md`, so Markdown headings, bullets, backticks, and actual line breaks are preserved. Remove the temporary file after the PR is created and verified. Do not pass a JSON-escaped body, a body containing literal `\\n`, or Markdown containing backticks inside a double-quoted shell argument: zsh can either preserve the escape sequences as text or execute backtick contents as command substitution.
+Create `.pr-description.md` with a file-writing tool, so Markdown headings, bullets, backticks, and actual line breaks are preserved. Remove the temporary file after the PR is created and verified. Do not pass a JSON-escaped body, a body containing literal `\\n`, or Markdown containing backticks inside a double-quoted shell argument: zsh can either preserve the escape sequences as text or execute backtick contents as command substitution.
 
 After creation, verify the rendered body and branches:
 
