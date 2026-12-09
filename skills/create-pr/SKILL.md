@@ -27,6 +27,14 @@ Format: `<type>[optional scope]: <description>`.
 - Description: present tense, imperative mood, under 72 characters.
 - Derive type/scope from the diff gathered below, not from any single commit message — a PR's title should summarize the whole branch, not just its last commit.
 
+## Pick the base branch
+
+Run `gh stack view --json` from the branch's worktree to see whether the branch is part of a gh-stack. It fails when the branch is not in a stack or the gh-stack extension is not installed: then use the base you would otherwise use, and ignore every stacked-branch step below.
+
+When it succeeds, `.branches` lists the stack bottom to top and `.trunk` is the stack's base branch. The PR's base is the nearest branch below this one whose `isMerged` is false, or the trunk when there is none. Basing it on the trunk instead would pull every lower branch's commits into this PR's diff and description, which belong to those branches' own PRs.
+
+Every unmerged branch below must already have an open PR (`gh pr view <branch> --json state`), because the stack links PRs in order. If one is missing, stop and ask the user to open the lower PRs first, bottom up.
+
 ## Gather context
 
 1. `git log <base>..HEAD --oneline` and `git diff <base>...HEAD` — every commit and file this PR introduces.
@@ -101,3 +109,5 @@ gh pr view <number> --json title,baseRefName,headRefName,body,closingIssuesRefer
 ```
 
 Confirm the output contains real line breaks and the expected Markdown sections, and that the body contains the `<keyword> #<N>` line for every issue from "Find the issues to link", before reporting the PR complete. With a closing keyword, also check that `closingIssuesReferences` lists each issue; if one is missing because the base is not the default branch, tell the user to add it from the PR's Development sidebar. Confirm the target base branch and that the branch is pushed before creating.
+
+For a stacked branch, link the new PR into the stack by running `gh stack submit --auto` from the branch's worktree, then confirm it appears in `gh stack view --short`. `submit` reuses PRs that already exist and keeps their titles and bodies, so it does not replace the description written above.
